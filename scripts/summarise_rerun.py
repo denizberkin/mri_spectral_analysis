@@ -38,16 +38,17 @@ def main() -> None:
         print(f"  {arm:8s} n={len(group)}  " + "   ".join(cells))
 
     arms = set(table["arm"])
-    if {"mim", "scratch"} <= arms:
-        wide = table.pivot(index="seed", columns="arm", values=list(METRICS))
-        print("\nseed-matched difference, mim - scratch (positive ssim = MIM better; negative nrmse/lpips = MIM better)")
+    wide = table.pivot(index="seed", columns="arm", values=list(METRICS))
+    for other, note in (("scratch", "MIM"), ("nocond", "conditioning")):
+        if not {"mim", other} <= arms:
+            continue
+        print(f"\nseed-matched difference, mim - {other} (positive ssim = {note} better; negative nrmse/lpips = {note} better)")
         for metric in METRICS:
-            diff = (wide[(metric, "mim")] - wide[(metric, "scratch")]).dropna()
+            diff = (wide[(metric, "mim")] - wide[(metric, other)]).dropna()
             if diff.empty:
                 continue
             spread = f"{diff.std(ddof=1):.4f}" if len(diff) > 1 else "nan"
             print(f"  {metric:6s} per seed {[round(float(d), 4) for d in diff]}  mean {diff.mean():+.4f}  sd {spread}")
-
 
 if __name__ == "__main__":
     main()

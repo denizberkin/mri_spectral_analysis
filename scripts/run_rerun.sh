@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Paper rerun: MIM pretraining vs random init, one or more seeds, ending in leaderboard-ready ZIPs.
 #
-#   scripts/run_rerun.sh <mim|scratch|both> <seed> [<seed> ...]
+#   scripts/run_rerun.sh <mim|scratch|nocond|both> <seed> [<seed> ...]
 #
 #   scripts/run_rerun.sh both 1 2 3     # everything, seed by seed (mim then scratch for each seed)
 #   scripts/run_rerun.sh mim 2          # one run
+#   scripts/run_rerun.sh nocond 1 2 3   # conditioning ablation (not part of `both`)
 #
 # No per-run config files: the two committed final-model configs are the templates and each run only
 # overrides name, seed (and, for `scratch`, removes the masked-image stage) with --set:
 #   arm mim      = the final recipe, unchanged
 #   arm scratch  = the same with pretrain_steps = 0, so MIM is the only difference
+#   arm nocond   = the final recipe with ALL conditioning removed (domain embeddings, FiLM, slice position),
+#                  in the MIM pretraining as well: components/models/unconditional_unet.py replaces the model
 #
 # Steps per run, each skipped if its output exists (a crashed job restarts cheaply):
 #   1. stage 1   configs/task3_retro_pretrain_big.toml   [30k-step MIM +] 25 supervised epochs
@@ -23,10 +26,10 @@
 # stage restarts that stage from its beginning. Interpreter: PYTHON=/path/to/python (default: python).
 set -euo pipefail
 
-usage() { echo "usage: run_rerun.sh <mim|scratch|both> <seed> [<seed> ...]" >&2; exit 2; }
+usage() { echo "usage: run_rerun.sh <mim|scratch|nocond|both> <seed> [<seed> ...]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 ARM_ARG="$1"; shift
-case "$ARM_ARG" in mim) ARMS=(mim) ;; scratch) ARMS=(scratch) ;; both) ARMS=(mim scratch) ;; *) usage ;; esac
+case "$ARM_ARG" in mim) ARMS=(mim) ;; scratch) ARMS=(scratch) ;; nocond) ARMS=(nocond) ;; both) ARMS=(mim scratch) ;; *) usage ;; esac
 for seed in "$@"; do case "$seed" in ''|*[!0-9]*) echo "seed must be an integer, got '$seed'" >&2; exit 2 ;; esac; done
 SEEDS=("$@")
 
@@ -51,6 +54,15 @@ run_one() {
                --set "model.params.checkpoint=\"$a1/widened4_from_e25.pt\"")
   if [ "$arm" = scratch ]; then
     sets1+=(--set "training.params.pretrain_steps=0" --set "data.params.include_retro=false")
+  fi
+  if [ "$arm" = nocond ]; then
+    # Same recipe, same data, same MIM; only the network changes. The registry list gains the new
+    # model file, and the conditioning flags the conditional configs carry are switched off (the new
+    # model refuses them if they are left on). Stage 1 has no slice_conditioning key, stage 2 does.
+    local nocond=(--set 'model.name="task3_unconditional_unet"' --set "model.params.film_conditioning=false"
+                  --set 'registry.paths=["../components/data/task3.py","../components/models/conditional_unet.py","../components/models/unconditional_unet.py","../components/losses/reconstruction.py","../components/training/task3.py"]')
+    sets1+=("${nocond[@]}")
+    sets2+=("${nocond[@]}" --set "model.params.slice_conditioning=false")
   fi
 
   echo "=================== $arm seed $seed"
