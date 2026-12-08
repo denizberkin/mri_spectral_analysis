@@ -17,33 +17,25 @@ cp .env.example .env                   # data paths
 | `experiment-pipeline/` | MRI training: config runner, Task 3 data, model, trainer (git submodule) |
 | `mrixfields/` | MRI datasets, transforms, losses, `.env` handling |
 | `ct/` | CT: DICOM export, slab split, U-Net, training, evaluation, Gaussian baseline, label swap |
-| `spectra/` | Radial power and coherence (`core.py`), CT spectra (`ct.py`) |
+| `spectra/` | Radial power and coherence (`core.py`), CT spectra (`ct.py`), MRI spectra (`mri.py`) |
 | `configs/ct/` | CT runs: fixed target and any-to-any, four variants each, masked pretraining |
 | `scripts/` | Command-line entry points (below) |
 | `assets/` | Figures for this README |
 
 ## Model
 
-```mermaid
-flowchart LR
-    x["source slice x<br/>MRI 4 x H x W, CT 3 x H x W"] --> enc["encoder<br/>4 conv blocks"]
-    enc --> bott["bottleneck<br/>512 channels"]
-    s["source label s"] --> Es["E_src"]
-    t["target label t"] --> Et["E_tgt"]
-    Es --> c(("c"))
-    Et --> c
-    c -- added --> bott
-    bott --> dec["decoder<br/>4 FiLM blocks"]
-    c -- FiLM --> dec
-    enc -. skips .-> dec
-    dec --> head["1x1 conv<br/>zero init"]
-    head --> plus(("+"))
-    x --> plus
-    plus --> y["prediction"]
-```
+![Conditioned U-Net](assets/architecture.png)
 
-- Labels are field strengths (MRI) or doses (CT). The network predicts a residual on the source slice.
-- MRI also adds an axial-position term to `c`. The "no conditioning" variant replaces both labels with a constant.
+$$\hat{y} = x + R_\theta(X, c), \qquad c = E_{src}(s) + E_{tgt}(t) + p(z)$$
+
+$$\tilde{h}_B = h_B + c, \qquad \tilde{h}_\ell = \bigl(1 + \gamma_\ell(c)\bigr) \odot h_\ell + \beta_\ell(c)$$
+
+- Input $X$: in MRI, the source slice stacked with the three contrasts at the source field. In CT, the slice and its two axial neighbours.
+- Labels $s$ and $t$: field and contrast in MRI (15 embedding rows), dose in CT (5 rows), with $d = 512$.
+- Conditioning: $c$ is added at the bottleneck and, through FiLM, modulates every decoder block.
+- Slice position $p(z)$ is used in MRI only; in CT, $p \equiv 0$.
+- Zero initialisation: the residual head, the FiLM maps and the last layer of $p$ start at zero, so an untrained network returns $\hat{y} = x$.
+- The "no conditioning" variant replaces both labels with a constant.
 
 ## Run
 
@@ -92,9 +84,8 @@ python scripts/ct.py label-swap runs/any_to_any_film_s0
 ```bash
 python scripts/spectral.py ct runs/any_to_any_film_s0 runs/gaussian_any identity   # f_0.5 per model
 python scripts/spectral.py ct-floor                                                # 14 mGy floor, noise power per dose
-python scripts/spectral_analysis.py --splits val retro --out-dir reports/spectral   # MRI power spectra and alpha
-python scripts/error_spectrum_analysis.py \
-    --checkpoint experiment-pipeline/runs/task3_mc_ssim_slice/artifacts/avg_e6_e8.pt
+python scripts/spectral.py mri <prediction folder>                                 # MRI field-pair and prediction coherence
+python scripts/spectral.py mri-slopes                                              # MRI alpha per volume and band
 ```
 
 ## Spectral measures
