@@ -1,0 +1,4 @@
+[submodule "experiment-pipeline"]
+	path = experiment-pipeline
+	url = https://github.com/denizberkin/experiment-pipeline.git
+	branch = spectral
