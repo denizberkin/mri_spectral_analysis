@@ -1,0 +1,17 @@
+# Dose labels at the bottleneck
+task: any                # fixed: 1, 3, 6, 10 -> 14 mGy; any: all 20 directed dose pairs
+labels: true             # false: dose labels replaced by a constant
+film: false
+context: 1               # one neighbour slice on each side
+base: 64
+levels: 4
+batch: 16
+iterations: 30000        # length of the cosine schedule
+stop_after: 6000
+lr: 2.0e-4
+weight_decay: 1.0e-4
+w_ssim: 0.1
+val_every: 1000
+val_slices: 4
+workers: 6
+seed: 0
