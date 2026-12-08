@@ -11,3 +11,4 @@ reports/
 *.nii.gz
 *.npz
 Claude outputs
+runs/
