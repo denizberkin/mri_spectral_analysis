@@ -102,6 +102,15 @@ def build_model(checkpoint: Path, device: torch.device) -> torch.nn.Module:
 
     state = torch.load(checkpoint, map_location=device, weights_only=True)
     weights = state.get("model", state)
+    if "target_embedding.weight" not in weights:
+        # An ablation checkpoint trained with no conditioning at all
+        # (components/models/unconditional_unet.py): it has no embedding, FiLM or slice
+        # tensors, so it cannot be loaded into ConditionalUNet. Every conditional checkpoint
+        # has target_embedding.weight, so the path below is unchanged for all of them.
+        from components.models.unconditional_unet import unconditional_unet_from_state_dict
+
+        print("derived from checkpoint: no conditioning tensors -> UnconditionalUNet", flush=True)
+        return unconditional_unet_from_state_dict(weights).to(device).eval()
     base_channels, max_channels, levels = derive_shape(weights)
     residual_output, film_conditioning, slice_conditioning = derive_unet_flags(weights)
     # Input width is visible in the first encoder conv, so a 4-channel multi-contrast
